@@ -1,0 +1,15 @@
+[project]
+name = "latent-cgzg"
+description = "Latent saving, loading and native audio-video continuation for LTX 2.5 in ComfyUI."
+version = "0.5.0"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/timhaofw8572-prog/ComfyUI-Latent-Cgzg"
+Documentation = "https://github.com/timhaofw8572-prog/ComfyUI-Latent-Cgzg"
+"Bug Tracker" = "https://github.com/timhaofw8572-prog/ComfyUI-Latent-Cgzg/issues"
+
+[tool.comfy]
+PublisherId = "cgzg"
+DisplayName = "ComfyUI-Latent-Cgzg"
