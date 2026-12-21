@@ -1,163 +1,90 @@
-ComfyUI-Latent-Cgzg
+# ComfyUI-Latent-Cgzg
 
-A latent saving, loading, and native audio-video continuation toolkit for ComfyUI.
+**v0.6.0-alpha | LTX 2.5 + MiniMax H3**
 
-Currently supports LTX 2.5, with a modular architecture designed for future model support and low-VRAM environments.
+Latent saving, loading and audio-video continuation tools for ComfyUI, with model-specific modules and an experimental reference-guided H3 sampler wrapper.
 
-Version: v0.5.0-alpha
+## What's new
 
-Features
+- MiniMax H3 latent Save, Load and Continued nodes.
+- Separate `ltx25/`, `h3/` and `h3_samplingsupervision/` modules; existing LTX node IDs are retained.
+- Save/Load supports paths surrounded by matching single or double quotes. New saves exclude temporary `noise_mask` while preserving the full sampled clip (including overlap) and supported metadata.
+- **H3-Latent-Reference-Continued**: experimental per-step, sigma-aware projection of historical AV latents without adding a continuation hard mask. Supports native Euler and T8 `dual_clock_euler` under the documented restrictions. Does not modify reference conditioning or add model evaluations.
 
-- Latent saving and loading using SafeTensors.
-- Support for video, audio, and combined audio-video latents.
-- Native latent continuation with hard noise masks.
-- Three independent continuation modes.
-- Optional VAE-based boundary correction.
-- Preservation of existing latents outside the continuation region.
-- Support for multi-stage sampling workflows.
-- Modular and extensible architecture.
+## Installation
 
-Installation
+In `ComfyUI/custom_nodes`:
 
-Open a terminal in your ComfyUI/custom_nodes directory and run:
+```bash
+git clone https://github.com/timhaofw8572-prog/ComfyUI-Latent-Cgzg.git
+```
 
-"git clone https://github.com/timhaofw8572-prog/ComfyUI-Latent-Cgzg.git"
+Restart ComfyUI. Existing Git installs can update from the repository using `git pull` after backing up local changes. Do not keep a second copy under `custom_nodes`.
 
-Restart ComfyUI.
+## Nodes
 
-Alternatively, download this repository as a ZIP file and extract it into the custom_nodes directory.
+| Node | Purpose |
+|---|---|
+| LTX2.5-Latent-Save / Load / Continued | Native LTX 2.5 latent I/O and hard-mask continuation. |
+| H3-Latent-Save / Load / Continued | Native H3 latent I/O and hard-mask continuation. |
+| H3-Latent-Reference-Continued | Experimental sampler supervision for reference-guided H3 continuation. |
 
-Nodes
+The native Continued nodes retain `direct`, `first_frame_repair` and `context_reencode` modes. The VAE-based H3 modes are experimental. See the model-specific READMEs: [LTX 2.5](ltx25/README.md), [H3](h3/README.md), [H3 sampling supervision](h3_samplingsupervision/README.md).
 
-LTX2.5-Latent-Save
+## H3 sampling supervision quick start
 
-Saves latent tensors and supported metadata to SafeTensors files without additional tensor quantization.
+1. Connect the original current H3 AV latent and the previous sampled latent (from Load) to the supervision node. The original current latent also goes into the T8 DualClockSampler when used.
+2. Feed the T8 or native Euler SAMPLER into the supervision node. Connect its `latent` and `sampler` outputs to SamplerCustomAdvanced. Keep the original SIGMAS, noise and conditioning connections.
+3. For T8 dual-clock, connect the **patched MODEL output from T8 to BasicGuider**. The wrapper requires audio_scale=1 to prevent double scaling.
+4. Start with `overlap_frames=39`, `audio_feather_ticks=8`, `refresh_strength=1.0`. With a 124-frame segment at 24 fps, trim the overlapping 39 frames when assembling subsequent segments, leaving 85 new frames.
 
-- latent: Input latent.
-- save_path: Destination directory.
-- filename_prefix: File name prefix.
+Supported schedules descend to sigma=0; use only the compatible Euler variants and matching AV geometry described in the supervision README. This is not a guarantee of seamless motion or exact decoded pixel equality. The H3 reference-guided approach has preliminary author-reported sampling results; full continuation quality and broad runtime compatibility remain under evaluation. No new dependency is introduced by the wrapper itself.
 
-Files are automatically numbered, such as LTX25_00001.safetensors.
+Development environment: RTX 4060 Laptop (8 GB), 16 GB RAM, ComfyUI 0.48.1, Python 3.13.11. Actual resource requirements depend on model and workflow.
 
-LTX2.5-Latent-Load
-
-Loads previously saved Cgzg latent files.
-
-- load_path: Directory containing the latent files.
-- filename_prefix: File name prefix.
-- index: File number.
-
-Change the default directory to match your own environment.
-
-LTX2.5-Latent-Continued
-
-Prepares historical latent context for the next sampling segment.
-
-- current_latent: Current segment latent.
-- continued_latent: Previously generated latent.
-- overlap_frames: Number of overlapping frames (1, 9, 17, 25, 33...).
-- fps: Video frame rate.
-- mode: Continuation mode.
-- previous_video: Optional previous decoded video.
-- video_vae: Video VAE for repair and re-encoding modes.
-- audio_vae: Optional audio VAE for temporal alignment.
-
-The continuation region is protected using a hard noise mask. The remaining latent region is preserved for subsequent sampling.
-
-Continuation Modes
-
-Mode| Description
-direct| Directly inherits historical latents without additional VAE processing.
-first_frame_repair| Re-encodes the first context frame and inherits the remaining historical latents.
-context_reencode| Re-encodes the entire overlapping video region.
-
-Basic Workflow
-
-1. Generate the first video segment.
-2. Save its sampled latent.
-3. Load the historical latent.
-4. Create the current segment latent.
-5. Connect both latents to the Continued node.
-6. Select the overlap length and continuation mode.
-7. Sample and decode the new segment.
-8. Remove the duplicated overlapping frames when assembling the final video.
-
-Development Environment
-
-- GPU: NVIDIA RTX 4060 Laptop GPU, 8GB VRAM
-- RAM: 16GB
-- ComfyUI: 0.48.1
-- Python: 3.13.11
-
-This project is designed with limited hardware resources in mind. Actual memory requirements depend on the model, resolution, video length, and sampling workflow.
-
-Known Limitations
-
-- This is an experimental alpha version.
-- Seamless continuation is not guaranteed in every workflow.
-- Long-duration continuation requires further testing.
-- Audio-video temporal alignment requires further validation.
-- Only LTX 2.5 is currently supported.
-- The VAE repair modes currently target single-video batches.
-
-Roadmap
-
-- Latent integrity verification.
-- Improved continuation quality.
-- Better audio-video synchronization.
-- Multi-stage sampling optimization.
-- MiniMax H3 support.
-- Additional video model support.
+License: GPL-3.0. Acknowledgements: ComfyUI, Lightricks/LTX-2, H3 Motion Context and T8 H3 audio tooling.
 
 ---
 
-中文说明
+## 中文说明
 
-ComfyUI-Latent-Cgzg 是一套面向 ComfyUI 的潜空间保存、加载与原生音视频续接工具包。
+**v0.6.0-alpha — LTX2.5 / MiniMax H3 / Experimental H3 Sampling Supervision**
 
-目前支持 LTX2.5，采用模块化设计，未来计划扩展至更多视频生成模型。
+独立的 Latent 保存、加载与原生硬遮罩续接工具。每种模型独立维护。原版硬遮罩续接不修改模型、CONDITIONING 或采样器；新增 H3 监督续接通过包装兼容采样器进行逐步历史投影。三种续接模式均保留，H3 的 VAE 修复模式仍属实验功能。
 
-核心功能
+## 本目录说明
 
-- 使用 SafeTensors 保存和加载潜空间数据。
-- 支持纯视频、纯音频及联合音视频 Latent。
-- 原生 Latent 续接与硬遮罩保护。
-- 三种独立续接模式。
-- 可选 VAE 首格边界修正。
-- 保留本段未参与续接的原始 Latent。
-- 面向低显存环境及多阶段采样工作流设计。
+| 名称 | 作用 |
+|---|---|
+| `__init__.py` | 汇总注册所有模型的节点类与显示名称。 |
+| `ltx25/` | LTX2.5 专属实现。 |
+| `h3/` | MiniMax H3 专属实现。 |
+| `h3_samplingsupervision/` | H3 参考引导续接（实验性采样器包装）。 |
+| `README.md` | 项目简介、安装与本目录说明。 |
+| `LICENSE` | GPL-3.0 许可证。 |
 
-三种续接模式
+## 安装
 
-模式| 功能
-direct| 直接继承上一段尾部 Latent，不额外调用 VAE。
-first_frame_repair| 对交接区域首格进行 VAE 修正，其余历史 Latent 直接继承。
-context_reencode| 对完整交接区域重新进行 VAE 编码。
+完整源码包，无需旧版文件。关闭 ComfyUI 后，将本目录放入 `ComfyUI/custom_nodes/`，重启。新安装不需要额外安装旧版 Cgzg。
 
-三种模式均使用硬遮罩保护历史区域，由扩散模型完成后续内容的生成，不使用人工画面融合。
+升级已有 Git 项目时，先备份到 `custom_nodes` 外部；将本包的 `__init__.py`、三个实现目录、README 与 pyproject.toml 复制到原项目中。确认移除根目录原先的六个 `ltx25_latent_*.py`（已有备份），保留 `.git`、原有工作流及 GitHub 发布配置。不要把旧版备份留在 `custom_nodes` 内，以免重复注册。不要删除旧仓库的 `.git`。
 
-交接帧数遵循 LTX 的时间网格规则：1、9、17、25、33……
+## 使用
 
-例如第一段49帧，第二段49帧，交接9帧，则第二段包含9帧历史上下文和40帧名义新增内容。
+Save/Load 路径支持纯路径或一对最外层英文单引号、双引号；路径内部的空格与引号不修改，空路径报错。
 
-安装方法
+Save 默认保存完整本段 latent（包含已有重叠上下文）及原有必要元数据，不保存 noise_mask，不改变输入 latent 或节点接口。Load 仍兼容旧版带遮罩文件；新文件不恢复历史遮罩。
 
-在 ComfyUI/custom_nodes 目录下克隆本仓库，或者下载 ZIP 后解压至该目录，然后重启 ComfyUI。
+在节点菜单搜索 `Cgzg/LTX2.5` 或 `Cgzg/H3`。每种模型均提供 Save、Load、Continued 三个节点。保存上一段采样后的 latent，再将历史 latent 与本段 latent 接入 Continued；使用原有 CONDITIONING 和采样器，解码后在工作流中裁除重叠帧。LTX 原有节点 ID、接口和 SafeTensors 文件格式不变。
 
-节点分类：Cgzg/LTX2.5
+H3 采用原生24fps时间网格；默认39帧交接。若需要音频也完全硬锁定，将 `audio_feather_ticks` 设置为0。VAE修复模式需要兼容的模型VAE；不同模型的 latent 不可混用。
 
-开发目标
+本版通过 CPU 张量和 SafeTensors 文件读写测试；模拟 VAE 测试不等于真实生成测试。H3 监督续接已由作者初步运行并观察到第一步参考动作跟随改善，但完整成片连续性、遮挡与多人交互尚未充分验证。其他组合的 GPU 兼容性仍需验证。
 
-希望通过潜空间管理及原生续接机制，降低重复 VAE 编解码带来的开销，使有限显存的设备也能够实现灵活的分段视频生成。
+原项目：https://github.com/timhaofw8572-prog/ComfyUI-Latent-Cgzg
 
-本项目目前处于早期开发阶段，欢迎提交 Issue、测试反馈和改进建议。
+致谢：ComfyUI、Lightricks/LTX-2、seitanism/ComfyUI-H3-Motion-Context-MultiRef。
 
-致谢 / Acknowledgements
+## H3 参考引导续接（实验版）
 
-- "ComfyUI" (https://github.com/Comfy-Org/ComfyUI)
-- "LTX-2" (https://github.com/Lightricks/LTX-2)
-- "ComfyUI-H3-Motion-Context-MultiRef" (https://github.com/seitanism/ComfyUI-H3-Motion-Context-MultiRef)
-
-License
-
-GNU General Public License v3.0 (GPL-3.0).
+新增 `H3-Latent-Reference-Continued` 节点，逐步使用当前 sigma 对历史 latent 进行带噪投影，不新增续接硬遮罩。适用原生 Euler 与 T8 dual_clock_euler；T8 的 MODEL 输出必须接 BasicGuider。使用方法、限制与接线见 [监督采样说明](h3_samplingsupervision/README.md)。

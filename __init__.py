@@ -1,23 +1,9 @@
-from .ltx25_latent_save import LTX25LatentSave
-from .ltx25_latent_load import LTX25LatentLoad
-from .ltx25_latent_continued import LTX25LatentContinued
+"""Cgzg model-specific latent tools. Existing node IDs remain stable."""
+from .ltx25 import NODE_CLASS_MAPPINGS as LTX_CLASSES, NODE_DISPLAY_NAME_MAPPINGS as LTX_NAMES
+from .h3 import NODE_CLASS_MAPPINGS as H3_CLASSES, NODE_DISPLAY_NAME_MAPPINGS as H3_NAMES
 
+from .h3_samplingsupervision import NODE_CLASS_MAPPINGS as SUPERVISION_CLASSES, NODE_DISPLAY_NAME_MAPPINGS as SUPERVISION_NAMES
 
-NODE_CLASS_MAPPINGS = {
-    "CgzgLTX25LatentSave": LTX25LatentSave,
-    "CgzgLTX25LatentLoad": LTX25LatentLoad,
-    "CgzgLTX25LatentContinued": LTX25LatentContinued,
-}
-
-NODE_DISPLAY_NAME_MAPPINGS = {
-    "CgzgLTX25LatentSave": "LTX2.5-Latent-Save",
-    "CgzgLTX25LatentLoad": "LTX2.5-Latent-Load",
-    "CgzgLTX25LatentContinued": "LTX2.5-Latent-Continued",
-}
-
-__all__ = [
-    "NODE_CLASS_MAPPINGS",
-    "NODE_DISPLAY_NAME_MAPPINGS"
-]
-
-print("[Latent-Cgzg] 节点包加载成功")
+NODE_CLASS_MAPPINGS = {**LTX_CLASSES, **H3_CLASSES, **SUPERVISION_CLASSES}
+NODE_DISPLAY_NAME_MAPPINGS = {**LTX_NAMES, **H3_NAMES, **SUPERVISION_NAMES}
+__all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]
