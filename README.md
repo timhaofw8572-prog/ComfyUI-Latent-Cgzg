@@ -1,409 +1,326 @@
 # ComfyUI-Latent-Cgzg
 
-**v0.7.0-alpha | LTX 2.5 & MiniMax H3**
+**v0.7.0-alpha | H3 Hybrid & Tail Continuation**
 
-A modular audio-video latent continuation toolkit for ComfyUI, supporting native hard-mask continuation, reference-guided sampling supervision, hybrid continuation and backward continuation.
+A latent saving, loading and audio-video continuation toolkit for ComfyUI, supporting MiniMax H3 and LTX 2.5.
 
-面向 ComfyUI 的音视频 Latent 保存、加载与长视频续接工具，支持 LTX 2.5 和 MiniMax H3。
+适用于 ComfyUI 的音视频 Latent 保存、加载与长视频续接工具，支持 MiniMax H3 和 LTX 2.5。
 
-无需训练额外模型，在 Latent 空间中实现跨视频片段的历史信息继承、正向续接、反向续接及分段生成。
+## Features / 主要功能
 
----
+- Latent saving and loading / Latent 保存与加载
+- Native hard continuation / 原生硬续接
+- Reference-guided continuation / 监督续接
+- Hybrid continuation / 混合续接
+- Backward continuation / 反向续接
+- Bidirectional video generation / 双向约束视频生成
 
 ## Installation / 安装
 
-进入 ComfyUI/custom_nodes 目录，执行：
+Clone into the `ComfyUI/custom_nodes` directory.
+
+在 `ComfyUI/custom_nodes` 目录下执行：
 
 ```bash
 git clone https://github.com/timhaofw8572-prog/ComfyUI-Latent-Cgzg.git
 ```
 
-重启 ComfyUI。
+Restart ComfyUI. No additional dependencies are required.
 
-已有用户可在插件目录中执行：
+重启 ComfyUI，无需安装额外依赖。
+
+To update / 更新：
 
 ```bash
 git pull --ff-only
 ```
 
-无需新增第三方依赖，使用 ComfyUI 已有的 PyTorch 和 SafeTensors 环境。
-
-请勿同时安装多个版本的本插件。
-
----
-
-## Nodes / 节点总览
-
-当前版本共提供 7 个节点。
+## Nodes / 节点列表
 
 | Node | Function / 功能 |
 |---|---|
-| H3-Latent-Save | 保存 H3 音视频 Latent |
-| H3-Latent-Load | 加载历史 H3 Latent |
-| H3-Latent-Reference-Continued | H3 硬续接、监督续接及混合续接 |
-| H3-Latent-Tail-Continued | H3 后硬续接、反向续接 |
-| LTX2.5-Latent-Save | 保存 LTX 2.5 Latent |
-| LTX2.5-Latent-Load | 加载历史 LTX 2.5 Latent |
-| LTX2.5-Latent-Continued | LTX 2.5 三种原生硬续接模式 |
+| H3-Latent-Save | Save H3 audio-video latents / 保存 H3 音视频 Latent |
+| H3-Latent-Load | Load historical H3 latents / 加载 H3 历史 Latent |
+| H3-Latent-Reference-Continued | Hard, supervised and hybrid continuation / 硬续接、监督续接与混合续接 |
+| H3-Latent-Tail-Continued | Backward hard continuation / 后硬续接 |
+| LTX2.5-Latent-Save | Save LTX 2.5 latents / 保存 LTX 2.5 Latent |
+| LTX2.5-Latent-Load | Load historical LTX 2.5 latents / 加载 LTX 2.5 历史 Latent |
+| LTX2.5-Latent-Continued | Native LTX 2.5 continuation / LTX 2.5 原生续接 |
 
 ---
 
-# MiniMax H3
+## 1. Latent Save & Load / Latent 保存与加载
 
-## 1. H3-Latent-Save
+Save the sampled latent directly instead of decoding and re-encoding the video. Audio, video and historical overlap regions are preserved.
 
-保存采样完成后的整段 H3 音视频 Latent。
+直接保存采样后的 Latent，无需将视频解码后重新编码，保留视频、音频及完整历史重叠区域。
 
-主要功能：
+- Automatic and manual numbering / 自动与手动编号
+- Overwrite protection / 覆盖保护
+- SafeTensors format / SafeTensors 文件格式
+- No additional quantization / 无额外量化
 
-- 同时保存视频和音频 Latent。
-- 保留完整片段，包括历史重叠区域。
-- 自动编号或指定编号。
-- 支持覆盖保护。
-- 使用 SafeTensors 文件格式。
-- 不进行额外量化。
-- 不保存临时 noise_mask。
+Saved latents can be reused for subsequent video segments or corresponding sampling stages.
 
-可以在完成第一段视频采样后保存 Latent，用于后续视频生成，也可以保存不同采样阶段的 Latent，供对应阶段续接使用。
+保存的 Latent 可用于后续视频片段或对应采样阶段的续接。
 
-## 2. H3-Latent-Load
+---
 
-从磁盘加载已保存的历史 Latent。
+## 2. H3-Latent-Reference-Continued
 
-通过路径、文件名前缀和编号选择历史文件，也支持兼容的 H3 Motion Context AV 文件路径。
+### H3 Forward Continuation / H3 正向续接
 
-无需先将视频解码再重新编码，即可直接继承历史 Latent 信息。
+This node provides three continuation modes, each balancing historical consistency and reference conditioning differently.
 
-## 3. H3-Latent-Reference-Continued
+该节点提供三种续接模式，在历史画面连续性和新参考条件响应能力之间进行不同的取舍。
 
-本项目的核心 H3 正向续接节点。
+### Full Hard / 全程硬续接
 
-将上一段视频末尾的音视频 Latent 作为当前片段的历史上下文，支持三种不同的续接策略。
+`continuation_mode = full_hard`
 
-### 3.1 Full Hard — 全程硬续接
+Copies the previous segment's ending into the current segment's beginning and protects it using the native H3 hard mask throughout sampling.
 
-continuation_mode = full_hard
+将上一段视频末尾的 Latent 复制到当前视频开头，并在整个采样过程中使用 H3 原生硬遮罩保护历史区域。
 
-将上一段视频末尾的 Latent 复制到当前视频的开头，并通过 H3 原生 noise_mask 对重叠区域进行硬保护。
+**Advantages / 优点**
 
-采样过程中，历史视频区域保持锁定，新区域继续生成。
+- Strong historical consistency.
+- Stable overlap regions.
+- Suitable for continuous video extension.
 
-优点：
+- 历史 Latent 一致性较高。
+- 重叠区域稳定。
+- 适合连续延长视频。
 
-- 历史 Latent 保持稳定。
-- 重叠区域一致性较高。
-- 不需要额外模型推理。
-- 适合稳定延长已有视频。
+**Disadvantages / 缺点**
 
-缺点：
+The native hard mask changes the model's effective mask conditioning and may restrict its response to new reference images, motions or conflicting conditions.
 
-- 原生硬遮罩会改变模型实际接收的遮罩条件。
-- 历史区域无法充分参与新的生成过程。
-- 当历史内容与当前参考动作发生冲突时，可能影响模型对新条件的响应。
-- 在复杂动作转换、多人物交互等场景中可能限制生成自由度。
+硬续接会引入原生遮罩条件，限制模型对历史区域的重新计算，可能影响模型对新参考图、参考动作及其他条件的响应。
 
-这里的条件影响主要指模型内部的遮罩条件与生成约束，而不是直接修改用户输入的提示词或参考图。
+---
 
-### 3.2 Full Supervision — 全程监督续接
+### Full Supervision / 全程监督续接
 
-continuation_mode = full_supervision
+`continuation_mode = full_supervision`
 
-区别于传统硬续接，该模式不额外引入前缀硬遮罩。
+Instead of adding a hard prefix mask, this mode projects historical latents into the current sampling state according to the current sigma at every model evaluation.
 
-在每次模型评估前，依据当前 sigma 和实际采样噪声，对历史 Latent 进行带噪投影，使当前生成状态持续受到历史信息监督。
+不添加前缀硬遮罩，而是在每次模型评估前，根据当前 sigma 对历史 Latent 进行带噪投影，持续监督采样过程。
 
-最终采样完成时，再恢复需要保护的历史 Latent。
+**Advantages / 优点**
 
-优点：
+- No additional hard prefix mask conditioning.
+- More freedom for motion generation.
+- Better potential responsiveness to reference conditions.
 
-- 不新增前续接硬遮罩条件。
-- 保留模型原有的生成空间。
-- 有利于模型响应当前参考图、参考动作和提示词。
-- 更适合存在明显动作变化的续接任务。
-- 不增加额外模型评估次数。
+- 不引入额外的前缀硬遮罩条件。
+- 保留较高的动作生成自由度。
+- 有利于模型响应新参考条件。
 
-缺点：
+**Disadvantages / 缺点**
 
-- 缺少贯穿整个采样过程的原生硬锁定。
-- 新生成区域可能与最终恢复的历史区域不够协调。
-- 在交接位置可能出现画面跳变、动作不连续或音频接缝。
-- 实际效果对模型、参考条件和采样参数较为敏感。
+Since the historical region is not protected by a native hard mask throughout sampling, the generated region may not fully match the restored historical region. Visual jumps or motion discontinuities may occur near the transition.
 
-### 3.3 Custom — 混合续接（推荐尝试）
+由于采样过程中缺少全程原生硬锁定，新生成区域可能与最终恢复的历史区域不够协调，交接位置可能出现画面跳变或动作不连续。
 
-continuation_mode = custom
+---
 
-混合续接结合监督续接与原生硬续接的特点：
+### Custom / 混合续接
 
-第一阶段：监督续接。
+`continuation_mode = custom`
 
-在采样初期，通过 sigma-aware 历史投影引导生成，使模型能够较充分地响应当前参考条件，并建立整体运动结构。
+Hybrid continuation combines reference-guided supervision during early sampling with native hard continuation during later sampling.
 
-第二阶段：原生硬续接。
-
-在指定的模型评估次数后，切换至 H3 原生硬遮罩机制，锁定历史区域并继续完成剩余采样。
-
-例如，12 次 Euler 模型评估：
+混合续接结合前期监督续接与后期原生硬续接。
 
 ```text
-Step 1-2   : Reference-guided supervision
-Step 3-12  : Native hard continuation
+Early Sampling          Later Sampling
+
+Reference Supervision → Native Hard Lock
+
+前期监督续接           → 后期硬续接
 ```
 
-整个过程沿原有 SIGMAS 连续执行，无需重新开始采样。
+For example, in a 12-step Euler sampling process:
 
-优点：
+例如，12 步 Euler 采样：
 
-- 兼顾历史连续性与参考动作跟随能力。
-- 缓解全程硬续接对生成自由度的限制。
-- 旨在降低全程监督续接的交接跳变风险。
-- 支持自定义监督阶段长度。
+```text
+Step 01-02 : Supervision
+Step 03-12 : Hard Continuation
+```
+
+Early supervised sampling allows the model to establish motion and respond to reference conditions.
+
+Later hard continuation locks the historical region to improve overlap consistency.
+
+前期通过监督续接，使模型能够较充分地响应参考条件并建立整体动作结构。
+
+后期切换至原生硬续接，锁定历史区域，以提高交接区域的一致性。
+
+**Advantages / 优点**
+
+- Balances motion generation and historical consistency.
+- Reduces the limitations of full hard continuation.
+- Aims to reduce transition jumps from full supervision.
+- No additional model evaluations.
+
+- 兼顾动作生成与历史连续性。
+- 缓解全程硬续接对参考条件的限制。
+- 旨在减少全程监督续接的交接跳变。
 - 不增加额外模型评估次数。
 
-缺点：
+Hybrid continuation is a compromise between the two methods and remains experimental.
 
-- 切换阶段可能造成采样状态变化。
-- 需要根据采样步数和具体视频内容调整参数。
-- 对 ComfyUI 和 H3 采样器内部接口有兼容性要求。
-- 目前仍属于实验性功能。
+混合续接是两种方式之间的折中方案，目前仍属于实验性功能。
 
-混合续接是连续性与生成自由度之间的折中方案，而不是在所有场景下都优于其他两种模式。
+### Comparison / 模式对比
 
-### Comparison / 三种模式对比
-
-| 特性 | Full Hard | Full Supervision | Custom |
+| Feature / 特性 | Full Hard | Full Supervision | Hybrid |
 |---|---|---|---|
-| 历史保护 | 全程硬锁 | 逐步监督、终点恢复 | 后期硬锁 |
-| 原生前缀遮罩 | 全程引入 | 不新增 | 后期引入 |
-| 生成自由度 | 相对较低 | 相对较高 | 折中 |
-| 参考条件响应 | 可能受硬锁限制 | 保留较多自由度 | 兼顾两者 |
-| 交接跳变 | 相对较低 | 可能出现 | 旨在降低 |
-| 推荐场景 | 稳定视频延长 | 复杂动作续接 | 综合续接任务 |
+| Hard lock / 硬锁定 | Full / 全程 | No / 无 | Later / 后期 |
+| Generation freedom / 生成自由度 | Limited / 受限 | Higher / 较高 | Balanced / 折中 |
+| Reference response / 参考条件响应 | May be restricted / 可能受限 | More flexible / 较灵活 | Balanced / 折中 |
+| Transition jumps / 交接跳变 | Lower tendency / 相对较低 | Possible / 可能出现 | Aims to reduce / 旨在减少 |
 
-上述对比说明的是机制和预期效果，并非完整的量化对照实验结论。
+These comparisons describe the design and expected behavior, not universal benchmark results.
 
-### Parameters / 参数说明
-
-| 参数 | 默认值 | 说明 |
-|---|---|---|
-| overlap_frames | 39 | 历史重叠视频帧数 |
-| continuation_mode | full_supervision | 续接模式 |
-| supervision_steps | 2 | 混合模式下的初始监督评估次数 |
-| refresh_strength | 1.0 | 历史投影强度，仅用于监督阶段 |
-| audio_feather_ticks | 8 | 音频交接区域的羽化长度 |
-
-H3 使用原生 24fps 视频时间网格与 40Hz 音频时间网格。
-
-39 帧对应 12 个视频 Latent 时间单元和 65 个音频 Latent 时间单元。
-
-音频羽化参数为 8 时，对应约 0.2 秒的交接过渡；设置为 0 时，完全锁定历史音频重叠区域。
+以上为设计机制与预期效果对比，不代表所有工作流的实测结论。
 
 ### Recommended Settings / 推荐测试参数
 
 ```text
-overlap_frames     = 39
-continuation_mode  = custom
-supervision_steps  = 2
-refresh_strength   = 1.0
+continuation_mode   = custom
+overlap_frames      = 39
+supervision_steps   = 2
+refresh_strength    = 1.0
 audio_feather_ticks = 8
 ```
 
-supervision_steps = 0 等价于全程硬续接。
+Adjust supervision_steps according to the total sampling steps and video content.
 
-supervision_steps 大于或等于实际模型评估次数时，等价于全程监督续接。
-
-以上为初始测试参数，并非所有工作流的最优参数。
+可根据总采样步数及视频内容调整监督步数。
 
 ---
 
-## 4. H3-Latent-Tail-Continued
+## 3. H3-Latent-Tail-Continued
 
-H3 独立后硬续接节点。
+### Backward Continuation / 后硬续接
 
-与普通正向续接不同，该节点用于约束当前视频的结尾。
+Copies the reference segment's beginning or ending into the current segment's ending and protects it using a native hard mask.
 
-可以将一段已生成视频的开头 Latent 复制到当前视频的末尾，并进行原生硬遮罩保护。
+将参考视频的开头或末尾 Latent 复制到当前视频的结尾，并进行硬遮罩保护。
 
-主要用途：
+**Applications / 用途**
 
-- 反向延长视频。
-- 提前固定视频结尾。
-- 补全两个已生成片段之间的内容。
-- 实现首尾双向约束的视频生成。
+- Backward video extension / 反向延长视频
+- Fixed ending generation / 固定结尾生成
+- Connecting two existing clips / 连接两个已有视频片段
+- Bidirectional continuation / 双向续接
 
-### Parameters
+### Bidirectional Generation / 双向约束生成
 
-| 参数 | 默认值 | 说明 |
-|---|---|---|
-| overlap_frames | 39 | 尾部重叠帧数 |
-| source_region | head | 从参考片段开头或末尾提取 Latent |
-| audio_feather_ticks | 0 | 音频羽化长度 |
+Combine forward and backward continuation to generate the missing content between two existing segments.
 
-source_region = head：使用参考视频的开头。
-
-source_region = tail：使用参考视频的末尾。
-
-### Bidirectional Continuation / 双向续接
+结合正向续接与后硬续接，在两个已生成片段之间生成过渡内容。
 
 ```text
-Previous Clip                     Next Clip
-      |                               |
-      v                               v
+Previous Clip                      Next Clip
+      |                                |
+      v                                v
 [ Front Context | New Content | Tail Context ]
 ```
 
-以 124 帧视频、前后各 39 帧重叠为例：
+Example / 示例：
 
 ```text
-39 frames locked
-46 frames generated
-39 frames locked
+Total Frames : 124
+
+Front Context : 39 frames
+New Content   : 46 frames
+Tail Context  : 39 frames
 ```
 
-通过前后两个历史约束生成中间过渡内容。
+When combining both nodes, apply tail continuation first and ensure the front and rear overlap regions do not conflict.
 
-如同时使用后硬续接和正向监督或混合续接，应先连接后硬续接节点，再连接正向续接节点，并确保两个保护区域不发生冲突。
+同时使用两种节点时，应先进行后硬续接，并确保前后保护区域不冲突。
 
 ---
 
-# LTX 2.5
+## 4. LTX2.5-Latent-Continued
 
-## 5. LTX2.5-Latent-Save
+Supports three native hard continuation modes.
 
-保存采样后的 LTX 2.5 视频或音视频 Latent。
+支持三种原生硬续接模式。
 
-支持完整片段保存、历史重叠区域保留、自动编号、指定编号及覆盖保护。
-
-## 6. LTX2.5-Latent-Load
-
-通过文件路径、前缀和编号读取历史 Latent，供后续采样与续接使用。
-
-## 7. LTX2.5-Latent-Continued
-
-LTX 2.5 原生硬续接节点，保留以下三种模式：
-
-| Mode | Description |
+| Mode | Description / 说明 |
 |---|---|
-| direct | 直接继承历史 Latent，不进行 VAE 重编码 |
-| first_frame_repair | 对交接首帧进行 VAE 修复，其余区域继承历史 Latent |
-| context_reencode | 重新编码整个历史交接区域 |
+| direct | Direct latent inheritance without VAE re-encoding / 直接继承 Latent，无需 VAE 重编码 |
+| first_frame_repair | Re-encode the transition's first frame / 重新编码交接首帧 |
+| context_reencode | Re-encode the entire overlap region / 重新编码整个重叠区域 |
 
-direct 模式速度较快，不需要额外 VAE 操作。
+Existing LTX 2.5 node IDs and example workflows are preserved.
 
-first_frame_repair 和 context_reencode 可以用于处理交接区域的编码差异，但需要额外计算，也可能改变历史 Latent。
-
-LTX 2.5 的合法视频重叠长度遵循 8n+1 的时间网格。
-
-H3 与 LTX 2.5 的 Latent 格式不同，不可混用。
+保留原有 LTX 2.5 节点 ID 和示例工作流。
 
 ---
 
-## Save / Load Usage
+## Usage / 使用方法
 
-H3 和 LTX 2.5 的保存节点均支持：
+For H3 forward continuation:
 
-- save_index = 0：自动递增编号。
-- save_index >= 1：指定保存编号。
-- overwrite_existing = False：禁止覆盖同名文件。
-- overwrite_existing = True：允许覆盖指定编号文件。
-
-例如：
+H3 正向续接基本接线：
 
 ```text
-H3_00001.safetensors
-H3_00002.safetensors
-H3_00003.safetensors
-```
-
-Load 节点的 index 参数对应保存时的文件编号。
-
----
-
-## Workflow / 工作流接线
-
-### 第一段视频
-
-```text
-SamplerCustomAdvanced
-        |
-        v
-   H3-Latent-Save
-```
-
-### 后续视频
-
-```text
-H3-Latent-Load -----> continued_latent
-Current Latent -----> current_latent
-Original Sampler ---> sampler
+Previous Latent → continued_latent
+Current Latent  → current_latent
+Original Sampler → sampler
 
 H3-Latent-Reference-Continued
-        |
-        |-- latent
-        |-- sampler
-        v
-SamplerCustomAdvanced
+             |
+             | latent + sampler
+             v
+    SamplerCustomAdvanced
 ```
 
-续接节点输出的 latent 和 sampler 均应连接到 SamplerCustomAdvanced。
+Keep the original NOISE, SIGMAS and conditioning connections.
 
-原有 NOISE、SIGMAS、BasicGuider 和其他条件连接保持不变。
+保持原有 NOISE、SIGMAS 及条件连接不变。
 
-对于 T8 DualClockSampler，原始本段 Latent 也应连接到 T8 节点；T8 输出的 patched MODEL 必须连接至 BasicGuider，并确保 audio_scale = 1。
+Supervised and hybrid continuation currently support native Euler and T8 DualClock Euler. The sigma schedule must end at zero.
 
-监督续接和混合续接目前支持：
+监督与混合续接目前支持原生 Euler 和 T8 DualClock Euler，SIGMAS 必须严格递减并最终到达 0。
 
-- Native Euler
-- T8 DualClock Euler
+For T8, connect its patched MODEL to BasicGuider, use the original current latent for T8, and keep audio_scale at 1.
 
-SIGMAS 必须严格递减并最终到达 0。
+使用 T8 时，将原始本段 Latent 接入 T8，其 MODEL 输出连接 BasicGuider，并保持 audio_scale = 1。
 
-### Long Video Generation / 长视频生成
+For a 124-frame segment with a 39-frame overlap, trim 39 repeated frames when assembling the next segment, leaving 85 new frames.
 
-以每段 124 帧、重叠 39 帧为例：
-
-```text
-Clip 1: 124 frames
-Clip 2:  85 new frames
-Clip 3:  85 new frames
-Clip 4:  85 new frames
-```
-
-拼接后续片段时，需要裁除对应的 39 帧重复历史区域，并保持音视频时间对齐。
-
----
+对于每段 124 帧、重叠 39 帧的工作流，拼接后续视频时裁除重复的 39 帧，并保持音画同步，保留 85 帧新内容。
 
 ## Compatibility / 兼容性
 
-旧版 H3-Latent-Continued 节点已整合至 H3-Latent-Reference-Continued。
+The old H3-Latent-Continued node has been merged into H3-Latent-Reference-Continued.
 
-旧工作流需要替换为新节点并使用 full_hard 模式，同时补充 SAMPLER 连接。
+旧版 H3-Latent-Continued 已整合至 H3-Latent-Reference-Continued，旧工作流可使用 full_hard 模式替代，并连接 SAMPLER。
 
-原有 LTX 2.5 节点 ID 和示例工作流保持不变。
+H3 and LTX 2.5 latents are not interchangeable.
 
-节点详细说明：
+H3 与 LTX 2.5 的 Latent 不可混用。
 
-- [H3](h3/README.md)
-- [H3 Sampling Supervision](h3_samplingsupervision/README.md)
-- [LTX 2.5](ltx25/README.md)
+## Status / 开发状态
 
----
+This is an experimental alpha release. Basic registration and logic tests have passed. Full GPU compatibility and video continuation quality require further testing.
 
-## Validation & Limitations
+当前为实验性 Alpha 版本，已通过基础节点注册与逻辑测试，完整 GPU 兼容性和视频续接质量仍需进一步验证。
 
-本版本属于实验性 Alpha 版本。
-
-已完成源码语法检查、模拟依赖下的节点注册检查、文件编号及覆盖保护测试，以及混合续接切换逻辑测试。
-
-不同模型、工作流、GPU 环境下的实际生成质量仍需进一步验证。
-
-不保证所有场景均能实现无缝续接，也不保证 Latent 一致等同于解码后像素完全一致。
-
-## License
+## License / 许可证
 
 GPL-3.0
 
-## Acknowledgements
+## Acknowledgements / 致谢
 
 - ComfyUI
 - Lightricks / LTX-2
