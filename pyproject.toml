@@ -1,7 +1,7 @@
 [project]
 name = "latent-cgzg"
 description = "Latent saving, loading and audio-video continuation for LTX 2.5 and MiniMax H3 in ComfyUI."
-version = "0.6.0"
+version = "0.7.0a1"
 license = { file = "LICENSE" }
 dependencies = []
 

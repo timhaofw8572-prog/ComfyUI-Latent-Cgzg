@@ -5,6 +5,7 @@ import re
 import torch
 from safetensors import safe_open
 from safetensors.torch import save_file
+from ..numbered_save import save_numbered
 from comfy.nested_tensor import NestedTensor
 
 
@@ -69,17 +70,16 @@ def serialize(latent):
     return tensors, metadata
 
 
-def save_latent(latent, save_path, filename_prefix):
+def save_latent(latent, save_path, filename_prefix, save_index=0, overwrite_existing=False):
     tensors, metadata = serialize(latent)
     path, prefix = validate_path(save_path, filename_prefix)
     os.makedirs(path, exist_ok=True)
     pattern = re.compile(rf"^{re.escape(prefix)}_(\d+)\.safetensors$", re.IGNORECASE)
-    number = max((int(m.group(1)) for name in os.listdir(path) if (m := pattern.fullmatch(name))), default=0) + 1
-    file_path = numbered_path(path, prefix, number)
+    file_path, number = save_numbered(path, prefix, pattern, save_index, overwrite_existing,
+                                     lambda temp: save_file(tensors, temp, metadata=metadata))
     print(f"[Cgzg] 保存目录: {path}")
     print(f"[Cgzg] 文件名称: {os.path.basename(file_path)}")
     print(f"[Cgzg] 完整路径: {file_path}")
-    save_file(tensors, file_path, metadata=metadata)
     print(f"[Cgzg] Latent保存成功: {file_path}")
     for key, tensor in tensors.items():
         print(f"[Cgzg] {key}: shape={tensor.shape}, dtype={tensor.dtype}")
@@ -113,3 +113,5 @@ def load_latent(file_path):
     for key, tensor in tensors.items():
         print(f"[Cgzg] {key}: shape={tensor.shape}, dtype={tensor.dtype}")
     return latent
+
+# CGZG explicit save index v1

@@ -2,11 +2,11 @@
 import json
 import os
 import re
-import tempfile
 from pathlib import Path
 import folder_paths
 from safetensors import safe_open
 from safetensors.torch import save_file
+from ..numbered_save import save_numbered
 from .h3_latent_utils import unpack, pack, normal_mask
 from .h3_timing import validate_clip
 
@@ -60,7 +60,7 @@ def tensor_cpu(tensor):
     return tensor.detach().to("cpu", copy=True).contiguous()
 
 
-def save_latent(latent, save_path, filename_prefix):
+def save_latent(latent, save_path, filename_prefix, save_index=0, overwrite_existing=False):
     streams = unpack(latent["samples"])
     validate_clip(streams)
     # Save the complete sampled clip, not its temporary denoising mask.
@@ -81,31 +81,8 @@ def save_latent(latent, save_path, filename_prefix):
     folder.mkdir(parents=True, exist_ok=True)
     prefix = valid_prefix(filename_prefix)
     pat = re.compile(re.escape(prefix) + r"_(\d{5,})\.safetensors$")
-    index = max((int(m.group(1)) for p in folder.iterdir() if (m := pat.fullmatch(p.name))), default=0) + 1
-    # Write to an adjacent temporary file and reserve a unique slot before replacing it.
-    with tempfile.NamedTemporaryFile(prefix=".cgzg-", suffix=".tmp", dir=folder, delete=False) as handle:
-        temp = Path(handle.name)
-    reserved = None
-    try:
-        save_file(tensors, str(temp), metadata=meta)
-        while True:
-            path = folder / f"{prefix}_{index:05d}.safetensors"
-            try:
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
-                index += 1
-                continue
-            os.close(fd)
-            reserved = path
-            break
-        os.replace(temp, reserved)
-    except BaseException:
-        if reserved is not None:
-            reserved.unlink(missing_ok=True)
-        raise
-    finally:
-        temp.unlink(missing_ok=True)
-    return str(path), index
+    return save_numbered(folder, prefix, pat, save_index, overwrite_existing,
+                         lambda temp: save_file(tensors, temp, metadata=meta))
 
 
 def load_latent(path):
@@ -135,3 +112,5 @@ def load_latent(path):
         # Require complete AV mask semantics; missing masks default to all-generative.
         extra["noise_mask"] = pack({name: normal_mask(t, masks.get(name)) for name, t in streams.items()})
     return extra
+
+# CGZG explicit save index v1

@@ -17,3 +17,5 @@ LTX2.5 独立实现。保持 v0.5 节点接口、三种续接模式和历史文�
 | `ltx25_latent_utils.py` | 音视频张量结构、遮罩与历史区域替换的辅助逻辑。 |
 | `ltx25_timing.py` | 视频与音频时间网格、合法交接长度及相关校验。 |
 | `README.md` | 仅说明本目录的职责与文件。 |
+
+v0.7.0-alpha.1 新增 Save 参数 save_index（0自动编号、>=1指定编号）与 overwrite_existing（默认关闭）。

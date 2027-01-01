@@ -11,6 +11,8 @@ import math
 import torch
 import comfy.samplers
 from comfy.model_sampling import CONST
+from .hybrid_phase import MODES, hard_start, NativeHardPhase
+from ..h3.h3_latent_continued import H3LatentContinued
 
 from ..h3.h3_timing import overlap_steps, validate_clip
 from ..h3.h3_latent_utils import AXIS, unpack, unpack_masks, time_slice, compatible
@@ -111,9 +113,12 @@ class _Projection:
 
 class _ModelProxy:
     """Delegate original KSamplerX0Inpaint attributes and calls unchanged."""
-    def __init__(self, model, projection):
+    def __init__(self, model, projection, switch_at=None, upstream_mask=None):
         self._model, self._projection = model, projection
         self.calls = 0
+        self._switch_at = switch_at
+        self._upstream_mask = upstream_mask
+        self.hard = None
 
     def __getattr__(self, name):
         return getattr(self._model, name)
@@ -122,9 +127,16 @@ class _ModelProxy:
         # In-place so Euler's derivative and update see the SAME projected x
         # as the model. Calling the original model with a separate copy would
         # leave the integrator using a stale state.
-        self._projection.apply(x, sigma)
+        if self._switch_at is not None and self.calls >= self._switch_at:
+            if self.hard is None:
+                self.hard = NativeHardPhase(self._model, self._projection, x, self._upstream_mask)
+                print(f"[Cgzg H3 Hybrid] native hard lock starts at evaluation {self.calls+1}")
+            result = self.hard.call(x, sigma, *args, **kwargs)
+        else:
+            self._projection.apply(x, sigma)
+            result = self._model(x, sigma, *args, **kwargs)
         self.calls += 1
-        return self._model(x, sigma, *args, **kwargs)
+        return result
 
 
 def _dual_shifts(function, extra_args, layout):
@@ -159,7 +171,7 @@ def _validate_schedule(sigmas):
         raise ValueError("[Cgzg H3 Supervision] requires strictly descending flow sigmas in [0,1], ending at 0; partial starts are supported, unfinished schedules are not")
 
 
-def _wrap_sampler(sampler, layout, history, feather, strength):
+def _wrap_sampler(sampler, layout, history, feather, strength, continuation_mode='full_supervision', supervision_steps=2):
     original = getattr(sampler, "sampler_function", None)
     if not isinstance(sampler, comfy.samplers.KSAMPLER) or not callable(original):
         raise TypeError("[Cgzg H3 Supervision] expected a Comfy KSAMPLER")
@@ -193,7 +205,9 @@ def _wrap_sampler(sampler, layout, history, feather, strength):
             if not math.isclose(float(audio_scale), 1.0, rel_tol=1e-6):
                 raise ValueError("[Cgzg H3 Supervision] T8 dual-clock requires its patched MODEL output connected to BasicGuider (audio_scale must be 1)")
         projection = _Projection(layout, history, base, noise, x, shifts, feather, strength)
-        proxy = _ModelProxy(model, projection)
+        switch = hard_start(continuation_mode, supervision_steps, len(sigmas)-1)
+        proxy = _ModelProxy(model, projection, switch, mask)
+        print(f"[Cgzg H3 Unified] mode={continuation_mode}, supervision={switch}, hard={len(sigmas)-1-switch}")
         print(f"[Cgzg H3 Supervision] start: sampler={original.__name__}, shifts={shifts}, steps={len(sigmas)-1}, refresh={strength}, audio_feather={feather}")
 
         def on_step(info):
@@ -204,14 +218,20 @@ def _wrap_sampler(sampler, layout, history, feather, strength):
             if int(info["i"]) == len(sigmas) - 2:
                 info = dict(info)
                 denoised = info["denoised"].clone()
-                projection.apply(denoised, 0.0, final=True)
+                if proxy.hard is not None:
+                    proxy.hard.restore(denoised)
+                else:
+                    projection.apply(denoised, 0.0, final=True)
                 info["denoised"] = denoised
             callback(info)
 
         result = original(proxy, x, sigmas, extra_args=args, callback=on_step if callback is not None else None, disable=disable, **kwargs)
         if proxy.calls != len(sigmas) - 1:
             raise RuntimeError(f"[Cgzg H3 Supervision] unexpected number of Euler evaluations: {proxy.calls} vs {len(sigmas)-1}")
-        projection.apply(result, 0.0, final=True)
+        if proxy.hard is not None:
+            proxy.hard.restore(result)
+        else:
+            projection.apply(result, 0.0, final=True)
         print(f"[Cgzg H3 Supervision] completed {proxy.calls} evaluations; history restored at sigma=0")
         return result
 
@@ -229,7 +249,7 @@ class H3SamplingSupervision:
     RETURN_TYPES = ("LATENT", "SAMPLER", "INT")
     RETURN_NAMES = ("latent", "sampler", "trim_frames")
     FUNCTION = "supervise"
-    DESCRIPTION = "Experimental external per-step H3 continuation. T8 dual_clock_euler / standard euler only. No new noise_mask, no VAE, no extra model calls. Existing masks are preserved. End sigma must be 0."
+    DESCRIPTION = "Unified H3 continuation: native full_hard, original full_supervision, or custom early supervised steps then native hard mask. Custom/supervised support stock Euler and T8 dual-clock Euler only; end sigma must be 0. No extra model calls."
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -239,11 +259,21 @@ class H3SamplingSupervision:
             "sampler": ("SAMPLER",),
             "overlap_frames": ("INT", {"default": 39, "min": 39, "max": 9999, "step": 51}),
             "audio_feather_ticks": ("INT", {"default": 8, "min": 0, "max": 256, "tooltip": "0 = exact audio overlap; >0 = release the last audio ticks with a cosine blend."}),
-            "refresh_strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Intermediate projection strength. 0 = only final history restoration; 1 = fully refresh each model evaluation. Final video history is always restored."}),
+            "refresh_strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Fixed strength for supervised evaluations only. Default 1 reproduces the old supervisor; ignored in full_hard."}),
+            "continuation_mode": (list(MODES), {"default": "full_supervision", "tooltip": "full_hard = original native hard continuation; full_supervision = old per-step sigma projection; custom = supervised steps then native hard lock."}),
+            "supervision_steps": ("INT", {"default": 2, "min": 0, "max": 10000, "step": 1, "tooltip": "custom only: number of initial supervised model evaluations, then native hard lock. 0 = full hard."}),
         }}
 
     @torch.no_grad()
-    def supervise(self, current_latent, continued_latent, sampler, overlap_frames=39, audio_feather_ticks=8, refresh_strength=1.0):
+    def supervise(self, current_latent, continued_latent, sampler, overlap_frames=39, audio_feather_ticks=8, refresh_strength=1.0, continuation_mode='full_supervision', supervision_steps=2):
+        hard_start(continuation_mode, supervision_steps, 1)
+        # Reuse the original direct hard-mask implementation exactly, including
+        # its audio feather and input/output mask contract. No wrapper needed.
+        if continuation_mode == "full_hard" or (continuation_mode == "custom" and supervision_steps == 0):
+            latent, trim = H3LatentContinued().continued(
+                current_latent, continued_latent, overlap_frames,
+                mode="direct", audio_feather_ticks=audio_feather_ticks)
+            return (latent, sampler, trim)
         vsteps, asteps = overlap_steps(int(overlap_frames))
         current, previous = unpack(current_latent["samples"]), unpack(continued_latent["samples"])
         validate_clip(current)
@@ -268,6 +298,9 @@ class H3SamplingSupervision:
             # Keep only the needed tail, on CPU until actual sampling.
             history[name] = time_slice(previous[name], axis, -steps).detach().to(device="cpu", copy=True).contiguous()
         layout = _PackedLayout(current, lengths)
-        wrapped = _wrap_sampler(sampler, layout, history, int(audio_feather_ticks), float(refresh_strength))
+        wrapped = _wrap_sampler(sampler, layout, history, int(audio_feather_ticks), float(refresh_strength),
+                                continuation_mode, supervision_steps)
         print(f"[Cgzg H3 Supervision] prepared: overlap={overlap_frames}, video={vsteps}, audio={asteps}; current latent and original conditioning unchanged")
         return (current_latent.copy(), wrapped, int(overlap_frames))
+
+# Cgzg unified H3 continuation v1

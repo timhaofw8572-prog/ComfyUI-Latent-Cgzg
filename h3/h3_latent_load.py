@@ -12,7 +12,7 @@ class H3LatentLoad:
     def INPUT_TYPES(cls):
         return {"required": {"load_path": ("STRING", {"default": default_directory()}),
                              "filename_prefix": ("STRING", {"default": "H3"}),
-                             "index": ("INT", {"default": 1, "min": 1, "max": 999999999})}}
+                             "index": ("INT", {"default": 1, "min": 1, "max": 2147483647})}}
 
     @classmethod
     def IS_CHANGED(cls, load_path, filename_prefix, index):
